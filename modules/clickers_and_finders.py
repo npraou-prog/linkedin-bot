@@ -27,7 +27,7 @@ from selenium.webdriver.common.action_chains import ActionChains
 # Click Functions
 def wait_span_click(driver: WebDriver, text: str, time: float=5.0, click: bool=True, scroll: bool=True, scrollTop: bool=False) -> WebElement | bool:
     '''
-    Finds the span element with the given `text`.
+    Finds the span/button/label element with the given `text`.
     - Returns `WebElement` if found, else `False` if not found.
     - Clicks on it if `click = True`.
     - Will spend a max of `time` seconds in searching for each element.
@@ -36,7 +36,22 @@ def wait_span_click(driver: WebDriver, text: str, time: float=5.0, click: bool=T
     '''
     if text:
         try:
-            button = WebDriverWait(driver,time).until(EC.presence_of_element_located((By.XPATH, './/span[normalize-space(.)="'+text+'"]')))
+            # Try span first, then button and label as fallbacks for newer LinkedIn UI
+            xpaths = [
+                f'.//span[normalize-space(.)="{text}"]',
+                f'.//button[normalize-space(.)="{text}"]',
+                f'.//label[normalize-space(.)="{text}"]',
+            ]
+            button = None
+            for i, xpath in enumerate(xpaths):
+                t = time if i == 0 else min(time, 2)
+                try:
+                    button = WebDriverWait(driver, t).until(EC.presence_of_element_located((By.XPATH, xpath)))
+                    break
+                except Exception:
+                    pass
+            if button is None:
+                raise Exception(f"Element with text '{text}' not found")
             if scroll:  scroll_to_view(driver, button, scrollTop)
             if click:
                 button.click()
@@ -85,10 +100,35 @@ def multi_sel_noWait(driver: WebDriver, texts: list, actions: ActionChains = Non
 def boolean_button_click(driver: WebDriver, actions: ActionChains, text: str) -> None:
     '''
     Tries to click on the boolean button with the given `text` text.
+    Handles multiple LinkedIn UI variants (h2/h3/h4/legend headings, input/button switches).
     '''
     try:
-        list_container = driver.find_element(By.XPATH, './/h3[normalize-space()="'+text+'"]/ancestor::fieldset')
-        button = list_container.find_element(By.XPATH, './/input[@role="switch"]')
+        list_container = None
+        container_xpaths = [
+            f'.//h3[normalize-space()="{text}"]/ancestor::fieldset',
+            f'.//h2[normalize-space()="{text}"]/ancestor::fieldset',
+            f'.//h4[normalize-space()="{text}"]/ancestor::fieldset',
+            f'.//legend[normalize-space()="{text}"]/ancestor::fieldset',
+            f'.//h3[normalize-space()="{text}"]/..',
+            f'.//h2[normalize-space()="{text}"]/..',
+        ]
+        for xpath in container_xpaths:
+            try:
+                list_container = driver.find_element(By.XPATH, xpath)
+                break
+            except Exception:
+                pass
+        if list_container is None:
+            raise Exception(f"Container not found for '{text}'")
+        button = None
+        for switch_xpath in ['.//input[@role="switch"]', './/button[@role="switch"]']:
+            try:
+                button = list_container.find_element(By.XPATH, switch_xpath)
+                break
+            except Exception:
+                pass
+        if button is None:
+            raise Exception(f"Switch element not found for '{text}'")
         scroll_to_view(driver, button)
         actions.move_to_element(button).click().perform()
         buffer(click_gap)
@@ -156,6 +196,26 @@ def company_search_click(driver: WebDriver, actions: ActionChains, companyName: 
     actions.send_keys(Keys.DOWN).perform()
     actions.send_keys(Keys.ENTER).perform()
     print_lg(f'Tried searching and adding "{companyName}"')
+
+def location_search_click(driver: WebDriver, actions: ActionChains, locationName: str) -> None:
+    '''
+    Tries to search and add a location to the location filters list.
+    LinkedIn uses a search input for locations (same pattern as companies).
+    '''
+    for placeholder in ["Add a location", "Add location"]:
+        wait_span_click(driver, placeholder, 1)
+        try:
+            search = driver.find_element(By.XPATH, f"(.//input[@placeholder='{placeholder}'])[1]")
+            search.send_keys(Keys.CONTROL + "a")
+            search.send_keys(locationName)
+            buffer(3)
+            actions.send_keys(Keys.DOWN).perform()
+            actions.send_keys(Keys.ENTER).perform()
+            print_lg(f'Tried searching and adding location "{locationName}"')
+            return
+        except Exception:
+            pass
+    print_lg(f'Failed to find location search input for "{locationName}"')
 
 def text_input(actions: ActionChains, textInputEle: WebElement | bool, value: str, textFieldName: str = "Text") -> None | Exception:
     if textInputEle:

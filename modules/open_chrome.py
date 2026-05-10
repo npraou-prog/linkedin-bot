@@ -45,10 +45,18 @@ def createChromeSession(isRetry: bool = False):
         print_lg("Logging in with a guest profile, Web history will not be saved!")
         options.add_argument(f"--user-data-dir={get_default_temp_profile()}")
     if stealth_mode:
-        # try: 
-        #     driver = uc.Chrome(driver_executable_path="C:\\Program Files\\Google\\Chrome\\chromedriver-win64\\chromedriver.exe", options=options)
-        # except (FileNotFoundError, PermissionError) as e: 
-        #     print_lg("(Undetected Mode) Got '{}' when using pre-installed ChromeDriver.".format(type(e).__name__)) 
+        import os
+        # Prefer system-installed chromedriver (ARM64/signed) over auto-download
+        _driver_candidates = [
+            "/opt/homebrew/bin/chromedriver",   # Homebrew (macOS ARM64)
+            "/usr/local/bin/chromedriver",       # Homebrew (macOS Intel)
+            os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "chromedriver"),
+        ]
+        _system_driver = next((p for p in _driver_candidates if os.path.isfile(p)), None)
+        if _system_driver:
+            print_lg("Using system ChromeDriver at: " + _system_driver)
+            driver = uc.Chrome(driver_executable_path=_system_driver, options=options)
+        else:
             print_lg("Downloading Chrome Driver... This may take some time. Undetected mode requires download every run!")
             driver = uc.Chrome(options=options)
     else: driver = webdriver.Chrome(options=options) #, service=Service(executable_path="C:\\Program Files\\Google\\Chrome\\chromedriver-win64\\chromedriver.exe"))
